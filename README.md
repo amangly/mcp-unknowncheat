@@ -130,7 +130,7 @@ The first directory lookup saves forum URLs in `forum-index.json`. Offsets looku
 
 Browsing or crawling a subforum records its visible listing in the local index. Reading a thread records the pages visited. `index_subforum` additionally samples the first and recent post pages of changed threads, up to five by default, and rechecks unchanged threads after 24 hours. The index remains partial: `search_index` includes listing and post page counts, timestamps, and a partial coverage marker. Use live search when freshness or missing coverage matters. The SQLite database is stored under the user's application data directory (`mcp-unknowncheat/forum-index.sqlite`); set `UC_INDEX_PATH` to change it. Browser-backed tools share one page and run one at a time; a queued call returns a busy error after 10 seconds. `get_thread`, `bulk_get_threads`, `crawl_subforum`, `index_subforum`, and `find_latest_offsets` stop starting new page requests after a 45-second fetch budget. `crawl_cache` reports cache hits, queued requests, failures, and total fetch time.
 
-`login` submits the forum's login form and confirms the session on the forum index before it reports success. If the browser profile is already signed in, it returns `alreadyLoggedIn: true` without submitting the form. A rejected login returns the forum's error message.
+`login` reports success only when the forum shows a signed-in session. If the page after submitting the form shows neither a session nor an error, it loads the forum index to decide. If the browser profile is already signed in, it returns `alreadyLoggedIn: true` and the signed-in `username` without submitting the form. A rejected login returns the forum's error message.
 
 ## Development
 

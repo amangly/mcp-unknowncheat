@@ -1,10 +1,9 @@
 import { withBrowserSession } from "../browser.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { load } from "cheerio";
 import { navigateWithRetry } from "../browser.js";
 import { clearCache } from "../crawl.js";
-import { confirmLogin, isLoggedIn } from "../auth.js";
+import { confirmLogin, isLoggedIn, loggedInUsername } from "../auth.js";
 
 const UC_LOGIN = "https://www.unknowncheats.me/forum/login.php";
 const UC_HOME = "https://www.unknowncheats.me/forum/";
@@ -22,9 +21,13 @@ export function registerLogin(server: McpServer): void {
       try {
         const { page } = await navigateWithRetry(UC_LOGIN);
 
-        if (isLoggedIn(await page.content())) {
+        const currentHtml = await page.content();
+        if (isLoggedIn(currentHtml)) {
+          // The session may have been signed in by hand in the Chrome window after guest
+          // pages were cached, so drop them here too.
+          clearCache();
           return {
-            content: [{ type: "text", text: JSON.stringify({ success: true, alreadyLoggedIn: true }) }],
+            content: [{ type: "text", text: JSON.stringify({ success: true, alreadyLoggedIn: true, username: loggedInUsername(currentHtml) }) }],
           };
         }
 
@@ -58,13 +61,8 @@ export function registerLogin(server: McpServer): void {
 
         clearCache();
 
-        // Extract username from page to confirm
-        const welcomeText = load(check.html)("#welcomelink, .welcomelink").first().text().trim();
-        const match = welcomeText.match(/Welcome,?\s+(.+)/i);
-        const confirmedUsername = match ? match[1].replace(/[!.]+$/, "").trim() : username;
-
         return {
-          content: [{ type: "text", text: JSON.stringify({ success: true, username: confirmedUsername }) }],
+          content: [{ type: "text", text: JSON.stringify({ success: true, username: loggedInUsername(check.html) ?? username }) }],
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

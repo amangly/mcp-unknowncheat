@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { load } from "cheerio";
-import { confirmLogin, isLoggedIn, loginErrorMessage } from "../src/auth.ts";
+import { confirmLogin, isLoggedIn, loggedInUsername, loginErrorMessage } from "../src/auth.ts";
 import { LOGIN_FORM } from "../src/tools/login.ts";
 
 const MEMBER_TOKEN = "1795843376-11c553ba78962a2662dcdd5a3785e50332c65b59";
@@ -63,6 +63,20 @@ describe("login state detection", () => {
     expect(isLoggedIn(`<script>var SECURITYTOKEN = "${MEMBER_TOKEN}";</script>`)).toBe(true);
   });
 
+  test("the token decides over a logout link inside a guest page's post", () => {
+    const guestThread = GUEST_INDEX.replace("UnknownCheats is a non-profit website",
+      `<div id="post_message_1"><a href="https://www.unknowncheats.me/forum/login.php?do=logout&amp;logouthash=abc">link</a></div>`);
+    expect(isLoggedIn(guestThread)).toBe(false);
+    expect(isLoggedIn(`<a href="https://www.unknowncheats.me/forum/login.php?do=logout&amp;logouthash=x">Log Out tester</a>`)).toBe(true);
+  });
+
+  test("reads the member name from the welcome block or the index logout link", () => {
+    expect(loggedInUsername(MEMBER_INDEX)).toBe("tester");
+    expect(loggedInUsername(`<div id="welcomelink">Welcome, tester2.</div>`)).toBe("tester2");
+    expect(loggedInUsername(MEMBER_SEARCH_PAGE)).toBeUndefined();
+    expect(loggedInUsername(GUEST_INDEX)).toBeUndefined();
+  });
+
   test("guest, empty-token, challenge, and redirect pages are not logged in", () => {
     expect(isLoggedIn(GUEST_INDEX)).toBe(false);
     expect(isLoggedIn(BAD_LOGIN)).toBe(false);
@@ -87,8 +101,8 @@ describe("login state detection", () => {
     expect((await confirmLogin("", async () => MEMBER_INDEX)).loggedIn).toBe(true);
   });
 
-  test("a rejected login reports the forum's message", async () => {
-    expect(await confirmLogin(BAD_LOGIN, async () => GUEST_INDEX)).toEqual({
+  test("a rejected login reports the forum's message without another request", async () => {
+    expect(await confirmLogin(BAD_LOGIN, async () => { throw new Error("should not load the index"); })).toEqual({
       loggedIn: false,
       error: "You have entered an invalid username or password. You have used 1 out of 5 login attempts.",
     });
