@@ -6,7 +6,7 @@ import { parseCodeBlocks } from "../parsers/code-blocks.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
-import { normalizeThreadUrl } from "../forum-url.js";
+import { normalizeThreadUrl, threadExportSlug } from "../forum-url.js";
 
 const MAX_CODE_LENGTH = 3_000;
 const EXPORT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "exports");
@@ -46,8 +46,7 @@ export function registerExtractCode(server: McpServer): void {
         if (export_to_file) {
           // Export all blocks (no truncation) to a timestamped file
           const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-          const slug = url.split("/").filter(Boolean).pop()?.replace(/\.\w+$/, "") ?? "thread";
-          const filePath = `${EXPORT_DIR}/${slug}_${timestamp}.json`;
+          const filePath = path.join(EXPORT_DIR, `${threadExportSlug(url)}_${timestamp}.json`);
 
           const payload = {
             url,

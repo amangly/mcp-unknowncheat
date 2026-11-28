@@ -3,7 +3,7 @@ import { parseThread } from "../src/parsers/thread.ts";
 import { parseThreadList } from "../src/parsers/thread-list.ts";
 import { parseCodeBlocks } from "../src/parsers/code-blocks.ts";
 import { searchViaSubforums } from "../src/search-fallback.ts";
-import { isApacheNotFoundPage, normalizeThreadUrl } from "../src/forum-url.ts";
+import { isApacheNotFoundPage, normalizeThreadUrl, threadExportSlug } from "../src/forum-url.ts";
 
 describe("forum HTML parsers", () => {
   test("removes both page and site suffixes from thread titles", () => {
@@ -23,6 +23,17 @@ describe("forum HTML parsers", () => {
     expect(parseThreadList(html)[0].url).toBe(url);
     expect(normalizeThreadUrl("https://www.unknowncheats.me/other-fps-games/741559-delta-force-wegame-structs-offsets.html")).toBe(url);
     expect(normalizeThreadUrl("https://www.unknowncheats.me/showthread.php?t=741559")).toBe("https://www.unknowncheats.me/forum/showthread.php?t=741559");
+  });
+
+  test("builds export file names without query strings or Windows-illegal characters", () => {
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/apex-legends/716406-apex-reversal-structs-offsets.html?page=1027"))
+      .toBe("716406-apex-reversal-structs-offsets-page-1027");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/apex-legends/716406-apex-reversal-structs-offsets.html"))
+      .toBe("716406-apex-reversal-structs-offsets");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/showthread.php?t=741559")).toBe("thread-741559");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/showthread.php?t=741559&page=3")).toBe("thread-741559-page-3");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/a/1-x%3Fy%22z%7C.html")).not.toMatch(/[<>:"/\\|?*]/);
+    expect(threadExportSlug("https://www.unknowncheats.me/")).toBe("thread");
   });
 
   test("recognizes the Apache 404 page instead of parsing it as a thread", () => {
