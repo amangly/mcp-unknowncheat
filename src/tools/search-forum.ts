@@ -10,6 +10,7 @@ import { getForumIndex } from "../forum-index.js";
 import { searchNativeThreads } from "../forum-search.js";
 
 const UC_HOME = "https://www.unknowncheats.me/forum/";
+export const SEARCH_SORT_OPTIONS = ["relevancy", "lastpost", "replycount", "views", "threadstart"] as const;
 
 async function runFallbackSearch(query: string) {
   console.error(`[search] Native search unavailable — checking the local index and subforums for "${query}"`);
@@ -63,7 +64,7 @@ export function registerSearchForum(server: McpServer): void {
       query: z.string().optional().default("").describe("Search query string; optional when browsing a subforum"),
       subforum: z.string().optional().describe("Subforum slug to browse directly (e.g. 'apex-legends')"),
       title_only: z.boolean().optional().default(true).describe("Search only in thread titles (default true, more accurate)"),
-      sort_by: z.enum(["relevancy", "lastpost", "replycount", "views", "threadstart"]).optional().default("relevancy").describe("Sort results by"),
+      sort_by: z.enum(SEARCH_SORT_OPTIONS).optional().default("relevancy").describe("Sort results by. Title-only relevancy searches use the forum's all-words matching, newest first"),
       search_user: z.string().optional().describe("Filter by thread author username"),
     },
     { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
@@ -95,12 +96,17 @@ export function registerSearchForum(server: McpServer): void {
           };
         }
 
-        const { results, pageTitle, pagination } = await searchNativeThreads(query, title_only, sort_by, search_user ?? "");
+        const { results, pageTitle, pagination, ignoredWords, sortedBy } = await searchNativeThreads(query, title_only, sort_by, search_user ?? "");
 
         console.error(`[search] "${query}" → ${results.length} results, page: ${pageTitle}`);
 
         return {
-          content: [{ type: "text", text: JSON.stringify({ count: results.length, source: "unknowncheats", pageTitle, pagination, results }) }],
+          content: [{ type: "text", text: JSON.stringify({
+            count: results.length, source: "unknowncheats", pageTitle, pagination,
+            ...(sortedBy !== sort_by && { sortedBy }),
+            ...(ignoredWords.length > 0 && { ignoredWords }),
+            results,
+          }) }],
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
