@@ -11,12 +11,29 @@ const UC_LOGIN = "https://www.unknowncheats.me/forum/login.php";
 export function registerLogin(server: McpServer): void {
   server.tool(
     "login",
-    "Log into UnknownCheats with username and password",
+    "Log into UnknownCheats with username and password. Falls back to UC_USERNAME and UC_PASSWORD environment variables when arguments are omitted.",
     {
-      username: z.string().describe("UnknownCheats username"),
-      password: z.string().describe("UnknownCheats password"),
+      username: z.string().optional().describe("UnknownCheats username (falls back to UC_USERNAME env var)"),
+      password: z.string().optional().describe("UnknownCheats password (falls back to UC_PASSWORD env var)"),
     },
-    async ({ username, password }) => withBrowserSession(async () => {
+    async (args) => withBrowserSession(async () => {
+      const username = args.username || process.env.UC_USERNAME;
+      const password = args.password || process.env.UC_PASSWORD;
+
+      if (!username || !password) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                success: false,
+                error: "Missing credentials — pass username/password as arguments or set UC_USERNAME and UC_PASSWORD environment variables",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
       try {
         const { page } = await navigateWithRetry(UC_LOGIN);
 
