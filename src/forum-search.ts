@@ -5,21 +5,33 @@ import { parseThreadList, type ThreadListEntry } from "./parsers/thread-list.js"
 import { normalizeName } from "./offset-discovery.js";
 
 const SEARCH_URL = "https://www.unknowncheats.me/forum/search.php";
-const FORM_MARKER = "data-mcp-advanced-search";
 
 // search.php has two navbar quick-search forms before #searchform. They also post to
 // search.php, but they send quicksearch=1 and ignore titleonly, sortby, and searchuser.
-// Each selector is tried in order with querySelector, so a quick-search form never wins.
 export const ADVANCED_SEARCH_FORM_SELECTORS = [
   "form#searchform",
   'form[action*="search.php"]:has(input[name="query"]):not(:has(input[name="quicksearch"]))',
 ];
 
+// Position of the advanced search form in document order, or -1. The form is chosen on
+// the page HTML so the choice is testable; the browser then fills the form at that position.
+export function advancedSearchFormIndex(html: string): number {
+  const $ = load(html);
+  const forms: unknown[] = $("form").toArray();
+  for (const selector of ADVANCED_SEARCH_FORM_SELECTORS) {
+    const form = $(selector).first();
+    if (form.length && form.find('input[name="query"]').length) return forms.indexOf(form.get(0));
+  }
+  return -1;
+}
+
 // The tool keeps the "relevancy" name; the forum's sortby option for it is "rank".
 const FORUM_SORT_VALUES: Record<string, string> = { relevancy: "rank" };
 
-// Leading + or -, quotes, wildcards, and upper-case boolean words are forum search operators.
-const SEARCH_OPERATORS = /(?:^|\s)[-+]|["*]|\b(?:AND|OR|NOT)\b/;
+// Leading + or -, quotes, and wildcards are forum search operators, and so are the words
+// "or" and "not" in any case: the forum upper-cases them before searching. "and" is the
+// forum's default joining of words, so the title filter never requires it.
+const SEARCH_OPERATORS = /(?:^|\s)[-+]|["*]|(?:^|\s)(?:or|not)(?=\s|$)/i;
 
 // With sortby=rank the forum matches any word ("a b" becomes "a OR b"), so the first
 // page of a title-only search is often titles that share one common word, and the
@@ -39,12 +51,24 @@ export function usesSearchOperators(query: string): boolean {
   return SEARCH_OPERATORS.test(query);
 }
 
+// Field values for the advanced search form. search_user filters by thread starter,
+// as the tool describes it, instead of the form's default "Find Posts by User".
+export function searchFormValues(query: string, titleOnly: boolean, sortBy: string, searchUser = ""): Record<string, string> {
+  return {
+    query,
+    titleonly: titleOnly ? "1" : "0",
+    showposts: "0",
+    sortby: forumSortValue(effectiveSort(sortBy, titleOnly)),
+    ...(searchUser ? { searchuser: searchUser, starteronly: "1" } : {}),
+  };
+}
+
 // Titles must contain every query word the forum searched for. Words the forum reports
 // as too common or too short are not required, and operator queries are left to the forum.
 export function filterTitleMatches(threads: ThreadListEntry[], query: string, ignoredWords: string[] = []): ThreadListEntry[] {
   if (usesSearchOperators(query)) return threads;
   const ignored = new Set(ignoredWords.flatMap((word) => normalizeName(word).split(" ")));
-  const terms = normalizeName(query).split(" ").filter((term) => term && !ignored.has(term));
+  const terms = normalizeName(query).split(" ").filter((term) => term && term !== "and" && !ignored.has(term));
   return threads.filter((thread) => {
     const titleWords = normalizeName(thread.title).split(" ");
     return terms.every((term) => titleWords.includes(term));
@@ -79,47 +103,35 @@ export function parseSearchResultsPage(html: string, query: string, titleOnly: b
 export async function searchNativeThreads(query: string, titleOnly = true, sortBy = "relevancy", searchUser = "", deadlineAt?: number) {
   const sortedBy = effectiveSort(sortBy, titleOnly);
   const { page } = await navigateWithRetry(SEARCH_URL, deadlineAt);
-  const submitted = await page.evaluate((opts) => {
-    const form = opts.selectors
-      .map((selector) => document.querySelector(selector))
-      .find((candidate): candidate is HTMLFormElement =>
-        candidate instanceof HTMLFormElement && !!candidate.querySelector('input[name="query"]'));
-    if (!form) return { ok: false, loginRequired: !!document.querySelector('input[name="securitytoken"][value="guest"]') };
-    const input = form.querySelector('input[name="query"]') as HTMLInputElement;
-    input.value = opts.query;
-    const titleSelect = form.querySelector('select[name="titleonly"]') as HTMLSelectElement | null;
-    if (titleSelect?.querySelector(`option[value="${opts.titleOnly ? "1" : "0"}"]`)) titleSelect.value = opts.titleOnly ? "1" : "0";
-    const showThreads = form.querySelector('input[name="showposts"][value="0"]') as HTMLInputElement | null;
-    if (showThreads) showThreads.checked = true;
-    const sortSelect = form.querySelector('select[name="sortby"]') as HTMLSelectElement | null;
-    if (sortSelect?.querySelector(`option[value="${opts.sortBy}"]`)) sortSelect.value = opts.sortBy;
-    if (opts.searchUser) {
-      const userInput = form.querySelector('input[name="searchuser"]') as HTMLInputElement | null;
-      if (userInput) userInput.value = opts.searchUser;
-    }
-    form.setAttribute(opts.marker, "1");
-    return { ok: true, loginRequired: false };
-  }, {
-    query,
-    titleOnly,
-    sortBy: forumSortValue(sortedBy),
-    searchUser,
-    selectors: ADVANCED_SEARCH_FORM_SELECTORS,
-    marker: FORM_MARKER,
-  });
-  if (!submitted.ok) throw new Error(submitted.loginRequired
+  const html = await page.content();
+  const formIndex = advancedSearchFormIndex(html);
+  if (formIndex < 0) throw new Error(load(html)('input[name="securitytoken"][value="guest"]').length > 0
     ? "Forum advanced search requires a logged-in session"
     : `Forum search form is unavailable (page: ${await page.title()})`);
 
+  const form = (await page.$$("form"))[formIndex];
+  const filled = form && await form.evaluate((element, values) => {
+    // Recheck in the page in case scripts changed the forms after the HTML was read.
+    if (!element.querySelector('input[name="query"]') || element.querySelector('input[name="quicksearch"]')) return false;
+    for (const [name, value] of Object.entries(values)) {
+      element.querySelectorAll(`[name="${name}"]`).forEach((field) => {
+        if (field instanceof HTMLSelectElement) {
+          if ([...field.options].some((option) => option.value === value)) field.value = value;
+        } else if (field instanceof HTMLInputElement && (field.type === "radio" || field.type === "checkbox")) {
+          field.checked = field.value === value;
+        } else if (field instanceof HTMLInputElement) {
+          field.value = value;
+        }
+      });
+    }
+    return true;
+  }, searchFormValues(query, titleOnly, sortBy, searchUser));
+  if (!filled) throw new Error("Forum search form changed before it could be filled");
+
+  const submitButton = await form.$('input[type="submit"], button[type="submit"]');
   await Promise.all([
     page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: Math.max(1, Math.min(30_000, (deadlineAt ?? Infinity) - Date.now())) }),
-    page.evaluate((marker) => {
-      const form = document.querySelector(`form[${marker}]`) as HTMLFormElement | null;
-      if (!form) throw new Error("Forum search form disappeared before submission");
-      const button = form.querySelector('input[type="submit"], button[type="submit"]') as HTMLElement | null;
-      if (button) button.click();
-      else form.requestSubmit();
-    }, FORM_MARKER),
+    submitButton ? submitButton.click() : form.evaluate((element) => (element as HTMLFormElement).requestSubmit()),
   ]);
 
   const { results, pageTitle, pagination, ignoredWords } = parseSearchResultsPage(await page.content(), query, titleOnly);

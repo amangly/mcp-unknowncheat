@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { load, type CheerioAPI } from "cheerio";
+import { load } from "cheerio";
 import {
-  ADVANCED_SEARCH_FORM_SELECTORS,
+  advancedSearchFormIndex,
   effectiveSort,
   filterTitleMatches,
   forumSortValue,
   parseSearchResultsPage,
+  searchFormValues,
+  usesSearchOperators,
 } from "../src/forum-search.ts";
 import { SEARCH_SORT_OPTIONS } from "../src/tools/search-forum.ts";
 
@@ -27,6 +29,7 @@ const SEARCH_PAGE = `
   <input type="text" class="bginput" name="query" size="35" value="">
   <select name="titleonly"><option value="0">Search Entire Posts</option><option value="1">Search Titles Only</option></select>
   <input type="text" class="bginput" name="searchuser" value="">
+  <select name="starteronly"><option value="0">Find Posts by User</option><option value="1">Find Threads Started by User</option></select>
   <select name="sortby">
     <option value="rank">Relevancy</option><option value="title">Title</option><option value="replycount">Number of Replies</option>
     <option value="views">Number of Views</option><option value="threadstart">Thread Start Date</option>
@@ -49,15 +52,6 @@ const GUEST_SEARCH_PAGE = `
   <input type="hidden" name="quicksearch" value="1"><input type="text" name="query" size="25">
 </form>`;
 
-// Mirrors the browser code: querySelector per selector, first form with a query input wins.
-function pickSearchForm($: CheerioAPI) {
-  for (const selector of ADVANCED_SEARCH_FORM_SELECTORS) {
-    const form = $(selector).first();
-    if (form.length && form.find('input[name="query"]').length) return form;
-  }
-  return null;
-}
-
 function resultRow(id: number, title: string): string {
   return `<tr><td class="alt1" id="td_threadtitle_${id}"><div><a href="/forum/example/${id}-thread.html" id="thread_title_${id}">${title}</a></div>
     <div class="smallfont"><span>starter${id}</span></div></td><td class="alt2">10</td><td class="alt1">1,234</td></tr>`;
@@ -72,12 +66,19 @@ function resultsPage(rows: string, notice = ""): string {
 const IGNORED_NOTICE = `<tr><td class="thead" colspan="7">The following words are either very common, too long, or too short and were not included in your search: <b><u>to</u></b>, <b><u>get</u></b>, <b><u>how</u></b></td></tr>`;
 
 describe("native forum search", () => {
+  // The browser fills document.forms[advancedSearchFormIndex(html)].
+  function formAt(html: string, index: number) {
+    const $ = load(html);
+    return $($("form").get(index));
+  }
+
   test("submits the advanced search form, not the navbar quick search", () => {
-    const form = pickSearchForm(load(SEARCH_PAGE));
-    expect(form?.attr("id")).toBe("searchform");
-    expect(form?.find('input[name="quicksearch"]').length).toBe(0);
-    expect(form?.find('select[name="titleonly"]').length).toBe(1);
-    expect(form?.find('input[type="submit"]').first().attr("name")).toBe("dosearch");
+    const index = advancedSearchFormIndex(SEARCH_PAGE);
+    expect(index).toBe(2);
+    const form = formAt(SEARCH_PAGE, index);
+    expect(form.attr("id")).toBe("searchform");
+    expect(form.find('input[name="quicksearch"]').length).toBe(0);
+    expect(form.find('input[type="submit"]').first().attr("name")).toBe("dosearch");
   });
 
   test("the old first-matching-form rule picked a quick-search form", () => {
@@ -87,10 +88,36 @@ describe("native forum search", () => {
     expect(oldPick.find('input[name="quicksearch"]').length).toBe(1);
   });
 
-  test("finds an advanced form without the id and never falls back to quick search", () => {
+  test("finds an advanced form without the id, counts earlier forms, and never falls back to quick search", () => {
     const withoutId = SEARCH_PAGE.replace(' name="vbform" id="searchform"', "");
-    expect(pickSearchForm(load(withoutId))?.find('select[name="titleonly"]').length).toBe(1);
-    expect(pickSearchForm(load(GUEST_SEARCH_PAGE))).toBeNull();
+    expect(formAt(withoutId, advancedSearchFormIndex(withoutId)).find('select[name="titleonly"]').length).toBe(1);
+    const withJumpForm = SEARCH_PAGE.replace("<body>", '<body><form action="index.php" id="pagenav_form"><input type="button" value="Go"></form>');
+    expect(advancedSearchFormIndex(withJumpForm)).toBe(3);
+    expect(advancedSearchFormIndex(GUEST_SEARCH_PAGE)).toBe(-1);
+  });
+
+  test("form values use options the forum form offers", () => {
+    const $ = load(SEARCH_PAGE);
+    const form = $($("form").get(advancedSearchFormIndex(SEARCH_PAGE)));
+    for (const option of SEARCH_SORT_OPTIONS) {
+      for (const titleOnly of [true, false]) {
+        const values = searchFormValues("apex esp", titleOnly, option, "tester");
+        for (const [name, value] of Object.entries(values)) {
+          const fields = form.find(`[name="${name}"]`);
+          expect(fields.length).toBeGreaterThan(0);
+          if (fields.is("select")) expect(fields.find("option").map((_, el) => el.attribs.value).get()).toContain(value);
+          if (fields.is('input[type="radio"]')) expect(fields.map((_, el) => el.attribs.value).get()).toContain(value);
+        }
+      }
+    }
+  });
+
+  test("search values: title-only flag, threads, mapped sort, and thread-starter filter", () => {
+    expect(searchFormValues("pubg dumper", true, "relevancy")).toEqual({ query: "pubg dumper", titleonly: "1", showposts: "0", sortby: "lastpost" });
+    expect(searchFormValues("pubg dumper", false, "relevancy")).toEqual({ query: "pubg dumper", titleonly: "0", showposts: "0", sortby: "rank" });
+    expect(searchFormValues("offsets", true, "views", "tester")).toEqual({
+      query: "offsets", titleonly: "1", showposts: "0", sortby: "views", searchuser: "tester", starteronly: "1",
+    });
   });
 
   test("every sort option maps to a value the forum form offers", () => {
@@ -128,11 +155,26 @@ describe("native forum search", () => {
     expect(parseSearchResultsPage(html, "pubg dumper", false).results).toHaveLength(3);
   });
 
+  test("recognizes forum operators in any case without catching ordinary words", () => {
+    for (const query of ["esp or aimbot", "esp Or aimbot", "apex not legends", "apex -legends", "+apex", '"apex legends"', "offset*", "apex OR fortnite"]) {
+      expect(usesSearchOperators(query)).toBe(true);
+    }
+    for (const query of ["anti-cheat bypass", "C++ esp", "x-ray", "orange notepad", "Call of Duty: Black Ops", "structs and offsets", "PlayerUnknown's"]) {
+      expect(usesSearchOperators(query)).toBe(false);
+    }
+  });
+
+  test("the word and is never required in a title", () => {
+    const html = resultsPage([resultRow(1, "Deadlock Reversal, Structs & Offsets"), resultRow(2, "Deadlock ESP")].join(""));
+    expect(parseSearchResultsPage(html, "deadlock structs and offsets", true).results.map((row) => row.threadId)).toEqual(["1"]);
+  });
+
   test("operator queries are left to the forum", () => {
     const rows = load(resultsPage(resultRow(1, "Apex ESP"))).html();
     const threads = parseSearchResultsPage(rows, "apex -legends", false).results;
     expect(filterTitleMatches(threads, "apex -legends")).toHaveLength(1);
     expect(filterTitleMatches(threads, "apex legends")).toHaveLength(0);
+    expect(filterTitleMatches(threads, "esp or aimbot")).toHaveLength(1);
   });
 
   test("a page that is not a results page is an error", () => {
