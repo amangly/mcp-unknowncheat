@@ -1,0 +1,142 @@
+import { describe, expect, test } from "bun:test";
+import { load, type CheerioAPI } from "cheerio";
+import {
+  ADVANCED_SEARCH_FORM_SELECTORS,
+  effectiveSort,
+  filterTitleMatches,
+  forumSortValue,
+  parseSearchResultsPage,
+} from "../src/forum-search.ts";
+import { SEARCH_SORT_OPTIONS } from "../src/tools/search-forum.ts";
+
+// Reduced from a logged-in search.php: two navbar quick-search forms come before #searchform.
+const SEARCH_PAGE = `
+<html><head><title>UnKnoWnCheaTs - Multiplayer Game Hacking and Cheats</title></head><body>
+<form action="https://www.unknowncheats.me/forum/search.php?do=process" method="post">
+  <input type="hidden" name="do" value="process"><input type="hidden" name="quicksearch" value="1">
+  <input type="hidden" name="securitytoken" value="1-abc">
+  <input type="text" class="bginput" name="query" size="25"><input type="submit" class="button" value="Go">
+  <input type="radio" name="showposts" value="0" checked><input type="radio" name="showposts" value="1">
+</form>
+<form action="https://www.unknowncheats.me/forum/search.php?do=process" method="post">
+  <input type="hidden" name="do" value="process"><input type="hidden" name="quicksearch" value="1">
+  <input type="text" class="bginput" name="query" size="20"><input type="submit" class="button" value="Go">
+</form>
+<form action="https://www.unknowncheats.me/forum/search.php?do=process" onsubmit="return validate_search();" method="post" name="vbform" id="searchform">
+  <input type="hidden" name="securitytoken" value="1-abc"><input type="hidden" name="do" value="process">
+  <input type="text" class="bginput" name="query" size="35" value="">
+  <select name="titleonly"><option value="0">Search Entire Posts</option><option value="1">Search Titles Only</option></select>
+  <input type="text" class="bginput" name="searchuser" value="">
+  <select name="sortby">
+    <option value="rank">Relevancy</option><option value="title">Title</option><option value="replycount">Number of Replies</option>
+    <option value="views">Number of Views</option><option value="threadstart">Thread Start Date</option>
+    <option value="lastpost" selected>Last Posting Date</option><option value="postusername">User Name</option><option value="forum">Forum</option>
+  </select>
+  <input type="radio" name="showposts" value="0"><input type="radio" name="showposts" value="1">
+  <input type="submit" class="button" name="dosearch" value="Search Now">
+  <input type="submit" class="button" name="doprefs" value="Go">
+</form>
+</body></html>`;
+
+// Guest search.php has a login form and no advanced search form.
+const GUEST_SEARCH_PAGE = `
+<form action="https://www.unknowncheats.me/forum/login.php?do=login" method="post">
+  <input type="hidden" name="securitytoken" value="guest">
+  <input type="text" name="vb_login_username"><input type="password" name="vb_login_password">
+  <input type="submit" class="button" value="Log in">
+</form>
+<form action="https://www.unknowncheats.me/forum/search.php?do=process" method="post">
+  <input type="hidden" name="quicksearch" value="1"><input type="text" name="query" size="25">
+</form>`;
+
+// Mirrors the browser code: querySelector per selector, first form with a query input wins.
+function pickSearchForm($: CheerioAPI) {
+  for (const selector of ADVANCED_SEARCH_FORM_SELECTORS) {
+    const form = $(selector).first();
+    if (form.length && form.find('input[name="query"]').length) return form;
+  }
+  return null;
+}
+
+function resultRow(id: number, title: string): string {
+  return `<tr><td class="alt1" id="td_threadtitle_${id}"><div><a href="/forum/example/${id}-thread.html" id="thread_title_${id}">${title}</a></div>
+    <div class="smallfont"><span>starter${id}</span></div></td><td class="alt2">10</td><td class="alt1">1,234</td></tr>`;
+}
+
+function resultsPage(rows: string, notice = ""): string {
+  return `<html><head><title>UnKnoWnCheaTs - Multiplayer Game Hacking and Cheats - Search Results</title></head><body>
+    <div class="pagenav"><table><tr><td class="vbmenu_control">Page 1 of 25</td></tr></table></div>
+    <table id="threadslist">${notice}${rows}</table></body></html>`;
+}
+
+const IGNORED_NOTICE = `<tr><td class="thead" colspan="7">The following words are either very common, too long, or too short and were not included in your search: <b><u>to</u></b>, <b><u>get</u></b>, <b><u>how</u></b></td></tr>`;
+
+describe("native forum search", () => {
+  test("submits the advanced search form, not the navbar quick search", () => {
+    const form = pickSearchForm(load(SEARCH_PAGE));
+    expect(form?.attr("id")).toBe("searchform");
+    expect(form?.find('input[name="quicksearch"]').length).toBe(0);
+    expect(form?.find('select[name="titleonly"]').length).toBe(1);
+    expect(form?.find('input[type="submit"]').first().attr("name")).toBe("dosearch");
+  });
+
+  test("the old first-matching-form rule picked a quick-search form", () => {
+    const $ = load(SEARCH_PAGE);
+    const oldPick = $("form").filter((_, el) => $(el).find('input[name="query"]').length > 0 &&
+      ($(el).attr("id") === "searchform" || ($(el).attr("action") ?? "").includes("search.php"))).first();
+    expect(oldPick.find('input[name="quicksearch"]').length).toBe(1);
+  });
+
+  test("finds an advanced form without the id and never falls back to quick search", () => {
+    const withoutId = SEARCH_PAGE.replace(' name="vbform" id="searchform"', "");
+    expect(pickSearchForm(load(withoutId))?.find('select[name="titleonly"]').length).toBe(1);
+    expect(pickSearchForm(load(GUEST_SEARCH_PAGE))).toBeNull();
+  });
+
+  test("every sort option maps to a value the forum form offers", () => {
+    const offered = load(SEARCH_PAGE)('select[name="sortby"] option').map((_, el) => el.attribs.value).get();
+    for (const option of SEARCH_SORT_OPTIONS) {
+      for (const titleOnly of [true, false]) expect(offered).toContain(forumSortValue(effectiveSort(option, titleOnly)));
+    }
+    expect(forumSortValue("relevancy")).toBe("rank");
+  });
+
+  test("title-only relevancy uses all-words matching instead of the any-word rank mode", () => {
+    expect(effectiveSort("relevancy", true)).toBe("lastpost");
+    expect(effectiveSort("relevancy", false)).toBe("relevancy");
+    for (const option of ["lastpost", "replycount", "views", "threadstart"]) {
+      expect(effectiveSort(option, true)).toBe(option);
+      expect(effectiveSort(option, false)).toBe(option);
+    }
+  });
+
+  test("keeps title matches when the forum ignored common query words", () => {
+    const html = resultsPage([
+      resultRow(1, "Deadlock Reversal, Structs and Offsets"),
+      resultRow(2, "How to Get DeadLock Offsets"),
+      resultRow(3, "Ready or Not Offsets"),
+    ].join(""), IGNORED_NOTICE);
+    const page = parseSearchResultsPage(html, "how to get deadlock offsets", true);
+    expect(page.ignoredWords).toEqual(["to", "get", "how"]);
+    expect(page.results.map((row) => row.threadId)).toEqual(["1", "2"]);
+    expect(page.pagination).toEqual({ currentPage: 1, totalPages: 25 });
+  });
+
+  test("title filter still requires every searched word", () => {
+    const html = resultsPage([resultRow(1, "PUBG Offset dumper"), resultRow(2, "PUBG ESP"), resultRow(3, "Dumper PUBG")].join(""));
+    expect(parseSearchResultsPage(html, "pubg dumper", true).results.map((row) => row.threadId)).toEqual(["1", "3"]);
+    expect(parseSearchResultsPage(html, "pubg dumper", false).results).toHaveLength(3);
+  });
+
+  test("operator queries are left to the forum", () => {
+    const rows = load(resultsPage(resultRow(1, "Apex ESP"))).html();
+    const threads = parseSearchResultsPage(rows, "apex -legends", false).results;
+    expect(filterTitleMatches(threads, "apex -legends")).toHaveLength(1);
+    expect(filterTitleMatches(threads, "apex legends")).toHaveLength(0);
+  });
+
+  test("a page that is not a results page is an error", () => {
+    expect(() => parseSearchResultsPage("<title>UnKnoWnCheaTs - Multiplayer Game Hacking and Cheats</title>", "x", true))
+      .toThrow("Forum did not return search results");
+  });
+});
