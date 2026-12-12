@@ -27,6 +27,13 @@ function useHeadless(): boolean {
 
 const ALLOWED_HOSTS = new Set(["www.unknowncheats.me", "unknowncheats.me"]);
 
+// Runs inside Chrome via form.evaluate(). The forum may append an action query string.
+export function isForumPostForm(element: Element, endpoint: string): boolean {
+  if (!(element instanceof HTMLFormElement) || element.method !== "post") return false;
+  const action = new URL(element.action);
+  return location.origin === action.origin && action.origin + action.pathname === endpoint;
+}
+
 export function validateUrl(url: string): void {
   let parsed: URL;
   try {
