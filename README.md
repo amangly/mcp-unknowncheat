@@ -164,6 +164,10 @@ The HTML inspector reads a saved page locally and reports selector counts, parse
 
 Read the [contributing guide](https://github.com/amangly/mcp-unknowncheat/blob/master/CONTRIBUTING.md) for setup and pull requests. The [docs index](https://github.com/amangly/mcp-unknowncheat/blob/master/docs/README.md) links the architecture and testing guides. Bug reports should include the tool call, expected and actual result, and any page that could not be fetched; remove account data before posting.
 
+## Contributors
+
+[@guikaua12](https://github.com/guikaua12) added [login with environment variables](https://github.com/amangly/mcp-unknowncheat/pull/2) and fixed [Windows export filenames](https://github.com/amangly/mcp-unknowncheat/pull/3), [login detection after redirects](https://github.com/amangly/mcp-unknowncheat/pull/4), and [advanced search filters](https://github.com/amangly/mcp-unknowncheat/pull/5). We merged all four changes in [PR #6](https://github.com/amangly/mcp-unknowncheat/pull/6).
+
 ## Configuration
 
 | Variable | Default | Purpose |
