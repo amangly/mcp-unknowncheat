@@ -28,7 +28,9 @@ The Chrome profile and SQLite database are stored under the user's application d
 
 `search_index` queries the local SQLite FTS5 index without opening Chrome. `index_status` reports its coverage. `src/sync-index.ts` refreshes bounded subforum listings and samples the first and recent pages of selected threads; other browse and read tools also record pages they visit. The index is intentionally partial. A hit is a lead, and an absent hit is not proof that the forum has no match.
 
-`search_forum` uses the forum's native search when signed in. If that search is unavailable, it tries indexed titles and then relevant subforum listings. `find_latest_offsets` discovers candidate threads and compares recent pages. `src/thread-pages.ts` tracks page coverage for thread reads. A claim about the latest post needs the returned fetched page numbers and completion flag, not just a search result or first page.
+`src/auth.ts` reads the same session markers for `login`, `check_login`, and `search_forum`. A confirmed login clears cached guest pages. When signed in, `src/forum-search.ts` selects the advanced form, applies the requested filters, and parses the results page. If native search is unavailable, `search_forum` tries indexed titles and then relevant subforum listings.
+
+`find_latest_offsets` discovers candidate threads and compares recent pages. `src/thread-pages.ts` tracks page coverage for thread reads. A claim about the latest post needs the returned fetched page numbers and completion flag, not just a search result or first page.
 
 ## Adding or changing a tool
 

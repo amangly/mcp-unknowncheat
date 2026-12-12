@@ -98,10 +98,10 @@ For other clients, configure a local stdio MCP server with command `bunx` and ar
 | Tool | Purpose |
 |---|---|
 | `check_login` | Check session status |
-| `login` | Log in with a username and password |
+| `login` | Sign in with a username and password or the server's environment variables |
 | `search_forum` | Search threads or browse a subforum |
 | `get_thread` | Read the latest three pages of a thread by default, or an explicit page |
-| `extract_code` | Extract code blocks from a thread |
+| `extract_code` | Read code blocks or save them as JSON with `export_to_file` |
 | `download_file` | Download and inspect an attachment |
 | `list_subforums` | List forum sections from a 24-hour local directory; use `refresh: true` to rebuild it |
 | `crawl_subforum` | Collect threads from subforum pages |
@@ -123,6 +123,22 @@ find_latest_offsets({ game: "Apex Legends" })
 index_subforum({ subforum: "apex-legends", max_listing_pages: 1, max_threads: 5 })
 search_index({ query: "offsets", subforum: "apex-legends" })
 ```
+
+### Signing in
+
+To keep credentials out of tool calls, set `UC_USERNAME` and `UC_PASSWORD` in the server's private environment and call `login({})`. MCP clients should send an empty `arguments` object. You can also supply both `username` and `password` directly. A partial pair returns an error before opening Chrome. Keep passwords out of shared client configuration and Git.
+
+Use `check_login` to check the current profile without credentials. If the profile is already signed in, `login` returns `alreadyLoggedIn: true` and the active username when available. It keeps that account even if you supplied a different username. After a form submission, the tool reports a rejection or confirms the session, checking the forum index once if the redirect page is inconclusive.
+
+### Search and exports
+
+When signed in, `search_forum` uses advanced search. Set `search_user` to restrict native results to threads started by that user. The default title search requires all search terms except `and` and words the forum lists in `ignoredWords`. The forum handles quoted phrases, wildcards, leading `+` or `-`, and `or` or `not` itself.
+
+For title searches, `sort_by: "relevancy"` orders threads by latest activity and reports `sortedBy: "lastpost"`. This keeps the forum from matching any single word in a multiword title search. Use `title_only: false` for full-text relevance ranking.
+
+With `export_to_file: true`, `extract_code` saves timestamped JSON under `exports/`. The filename includes the thread slug or numeric ID and the page number when present. For example, `showthread.php?t=123&page=4` produces `thread-123-page-4_<timestamp>.json`.
+
+### Coverage and freshness
 
 The server advertises forum research tools for game cheating scenes, cheat techniques and tooling, anti-cheat, reversing, and offsets questions. The connected AI client decides whether to invoke them; tool descriptions and server instructions guide selection but do not force a call. For a current or newest claim, compare plausible threads and read their latest three pages before concluding. Search hits and the original post alone do not establish freshness. Check `recentPagesComplete` and the fetched page numbers; a timeout or page error means coverage is incomplete. If a recent post points to a code block, use `extract_code` on that page before citing values.
 
@@ -152,6 +168,8 @@ Read the [contributing guide](https://github.com/amangly/mcp-unknowncheat/blob/m
 
 | Variable | Default | Purpose |
 |---|---:|---|
+| `UC_USERNAME` | Unset | Forum username for `login({})` |
+| `UC_PASSWORD` | Unset | Forum password for `login({})` |
 | `UC_CF_WAIT_MS` | `45000` | Time to wait for a Cloudflare challenge, in milliseconds |
 | `UC_CACHE_TTL_MS` | `300000` | HTML cache lifetime, in milliseconds |
 | `UC_MIN_REQUEST_INTERVAL_MS` | `900` | Minimum interval between crawl requests, in milliseconds |
