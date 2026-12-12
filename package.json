@@ -1,6 +1,6 @@
 {
   "name": "mcp-unknowncheatz",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "type": "module",
   "description": "MCP server for searching and reading the UnknownCheats forum",
   "bin": {
@@ -15,6 +15,12 @@
     "ai"
   ],
   "author": "amangly",
+  "contributors": [
+    {
+      "name": "Guilherme Kauã da Silva",
+      "url": "https://github.com/guikaua12"
+    }
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
