@@ -3,7 +3,7 @@ import { parseThread } from "../src/parsers/thread.ts";
 import { parseThreadList } from "../src/parsers/thread-list.ts";
 import { parseCodeBlocks } from "../src/parsers/code-blocks.ts";
 import { searchViaSubforums } from "../src/search-fallback.ts";
-import { isApacheNotFoundPage, normalizeThreadUrl } from "../src/forum-url.ts";
+import { isApacheNotFoundPage, normalizeThreadUrl, threadExportSlug } from "../src/forum-url.ts";
 
 describe("forum HTML parsers", () => {
   test("removes both page and site suffixes from thread titles", () => {
@@ -23,6 +23,24 @@ describe("forum HTML parsers", () => {
     expect(parseThreadList(html)[0].url).toBe(url);
     expect(normalizeThreadUrl("https://www.unknowncheats.me/other-fps-games/741559-delta-force-wegame-structs-offsets.html")).toBe(url);
     expect(normalizeThreadUrl("https://www.unknowncheats.me/showthread.php?t=741559")).toBe("https://www.unknowncheats.me/forum/showthread.php?t=741559");
+  });
+
+  test("builds export file names without query strings or Windows-illegal characters", () => {
+    expect(threadExportSlug("/forum/example/716406-example.html?page=1027&other=ignored#post"))
+      .toBe("716406-example-page-1027");
+    expect(threadExportSlug("/forum/example/716406-example.html")).toBe("716406-example");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/showthread.php?t=741559")).toBe("thread-741559");
+    expect(threadExportSlug("https://www.unknowncheats.me/forum/showthread.php?t=741559&page=3")).toBe("thread-741559-page-3");
+    expect(threadExportSlug("/forum/a/1-x:y*z.html?page=2%3A3")).toBe("1-x-y-z");
+    expect(threadExportSlug("/forum/showthread.php?t=bad%2Fid&page=2")).toBe("thread-page-2");
+    expect(threadExportSlug("https://www.unknowncheats.me/")).toBe("thread");
+    expect(threadExportSlug("http://[")).toBe("thread");
+  });
+
+  test("keeps the page number when truncating long export names", () => {
+    const slug = threadExportSlug(`/forum/example/1-${"a".repeat(200)}.html?page=42`);
+    expect(slug).toHaveLength(120);
+    expect(slug.endsWith("-page-42")).toBe(true);
   });
 
   test("recognizes the Apache 404 page instead of parsing it as a thread", () => {
