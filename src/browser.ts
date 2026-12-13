@@ -1,4 +1,4 @@
-import { connect } from "puppeteer-real-browser";
+import type { connect } from "puppeteer-real-browser";
 import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "path";
@@ -49,10 +49,7 @@ export function validateUrl(url: string): void {
   }
 }
 
-type BrowserInstance = {
-  browser: Awaited<ReturnType<typeof connect>>["browser"];
-  page: Awaited<ReturnType<typeof connect>>["page"];
-};
+type BrowserInstance = Awaited<ReturnType<typeof connect>>;
 
 let instance: BrowserInstance | null = null;
 let sessionTail: Promise<void> = Promise.resolve();
@@ -105,7 +102,9 @@ async function saveCookies(page: BrowserInstance["page"]): Promise<void> {
 }
 
 async function launchBrowser(): Promise<BrowserInstance> {
-  console.error("[browser] Launching Chrome...");
+  // Local index and cache queries can run without loading the Chrome driver.
+  const { connect } = await import("puppeteer-real-browser");
+  console.error("[browser] Launching Chrome with puppeteer-real-browser");
   const onWayland = process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY;
   const executablePath = process.env.UC_CHROME_PATH?.trim();
   const existingProfile = existsSync(PROFILE_DIR);

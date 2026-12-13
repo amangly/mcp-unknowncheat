@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import packageJson from "../package.json" with { type: "json" };
 
 test("MCP advertises forum research routing and index tools", async () => {
   const client = new Client({ name: "metadata-test", version: "1.0.0" });
@@ -12,6 +13,11 @@ test("MCP advertises forum research routing and index tools", async () => {
   });
   try {
     await client.connect(transport);
+    expect(client.getServerVersion()).toMatchObject({
+      version: packageJson.version,
+      description: expect.stringContaining(`puppeteer-real-browser@${packageJson.dependencies["puppeteer-real-browser"]}`),
+    });
+    expect(packageJson.dependencies).not.toHaveProperty("puppeteer-core");
     const instructions = client.getInstructions() ?? "";
     expect(instructions).toContain("game cheating scenes");
     expect(instructions).toContain("Start with search_index");
